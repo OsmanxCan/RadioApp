@@ -50,7 +50,6 @@ cmake --build .
 - [ ] Favorites system
 - [ ] Equalizer
 - [ ] Dark mode improvements
-- [ ] Linux support
 
 ## License
 
