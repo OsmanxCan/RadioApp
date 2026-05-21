@@ -4,7 +4,7 @@ Radio streaming application built with Qt6 and C++.
 
 ![Qt](https://img.shields.io/badge/Qt-6-green)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-blue)
-![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey)
+![Platform](https://img.shields.io/badge/Platform-Linux-lightgrey)
 
 ## Features
 
