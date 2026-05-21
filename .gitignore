@@ -1,0 +1,9 @@
+build/
+*.o
+*.obj
+*.exe
+*.pro.user
+*.user
+cmake_install.cmake
+Makefile
+.vscode/

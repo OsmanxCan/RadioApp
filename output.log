@@ -1,0 +1,6 @@
+QML debugging is enabled. Only use this in a safe environment.
+qt.multimedia.ffmpeg: Using Qt multimedia with FFmpeg version n8.1 GPL version 3 or later
+Failed to open VDPAU backend libvdpau_nvidia.so: paylaşımlı nesne dosyası açılamıyor: Böyle bir dosya ya da dizin yok
+qrc:/qt/qml/RadioApp/Main.qml:926: TypeError: Cannot read property 'length' of undefined
+qrc:/qt/qml/RadioApp/Main.qml:599:37: QML QQuickImage: Error transferring https://i.karnavalcdn.com/media/site_media/icons/android-icon-192x192.png - server replied with status code 503
+qrc:/qt/qml/RadioApp/Main.qml:599:37: QML QQuickImage: Error transferring https://www.damarturkfm.com/favicon.ico - server replied with status code 404
