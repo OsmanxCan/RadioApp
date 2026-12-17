@@ -21,15 +21,25 @@ jobs:
       - name: Sistem paketleri
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 \
-            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
-            libpulse-dev libfuse2 ninja-build
+          sudo apt-get install -y libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libpulse-dev libfuse2 ninja-build ruby libarchive-tools zstd
+          sudo gem install fpm --no-document
 
+      # aqtinstall yeni Python sürümlerinde sorun çıkarabiliyor; sabit sürüm kullan
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Not: Qt 6.10'dan itibaren Wayland istemci eklentisi qtbase içinde (libqwayland.so).
+      # Ayrı "qtwayland" modülü YÜKLENMEMELİ.
       - name: Qt kur
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          modules: qtmultimedia qtwayland
+          modules: qtmultimedia
+          setup-python: false
           cache: true
 
       - name: Derle
@@ -37,51 +47,89 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
 
-      - name: AppImage oluştur
+      - name: AppDir hazırla (Qt + QML + eklentiler)
         run: |
+          set -euo pipefail
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
           cp icons/appicon.png radioapp.png
-          export QMAKE="$QT_ROOT_DIR/bin/qmake"
-          export EXTRA_QT_MODULES="multimedia;waylandclient;svg"
-          export EXTRA_PLATFORM_PLUGINS="libqwayland-generic.so;libqwayland-egl.so"
-          export QML_SOURCES_PATHS="$PWD"
-          export DEPLOY_PLATFORM_THEMES=1
-          export LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:$LD_LIBRARY_PATH"
+
           export APPIMAGE_EXTRACT_AND_RUN=1
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          # Qt6'da qmlimportscanner libexec altında; bulunamazsa QML modülleri pakete girmez
+          export PATH="$QT_ROOT_DIR/libexec:$QT_ROOT_DIR/bin:$PATH"
+          export LD_LIBRARY_PATH="$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export QML_SOURCES_PATHS="$PWD"
+          export EXTRA_QT_MODULES="multimedia;svg"
+
+          # Qt'de hangi Wayland eklentisi varsa onu ekle (sürüme göre dosya adı değişiyor)
+          WL=$(cd "$QT_ROOT_DIR/plugins/platforms" && ls libqwayland*.so 2>/dev/null | paste -sd ';' || true)
+          echo "Wayland eklentileri: ${WL:-yok}"
+          if [ -n "$WL" ]; then export EXTRA_PLATFORM_PLUGINS="$WL"; fi
+
           ./linuxdeploy-x86_64.AppImage --appdir AppDir \
             --executable build/appRadioApp \
             --desktop-file radioapp.desktop \
             --icon-file radioapp.png \
-            --plugin qt --output appimage
-          # Paketlemenin doğru olduğunu doğrula (QML modülleri ve platform eklentileri)
-          test -d AppDir/usr/qml/QtQuick/Controls || { echo "QML modülleri pakete girmedi"; find AppDir/usr -maxdepth 2; exit 1; }
-          test -d AppDir/usr/plugins/platforms || { echo "platform eklentileri yok"; exit 1; }
-          mv RadioApp*.AppImage RadioApp-${{ github.ref_name }}-linux-x86_64.AppImage
+            --plugin qt
+
+          # Wayland yardımcı eklentileri (pencere kabuğu, dekorasyon, GPU entegrasyonu)
+          for d in wayland-shell-integration wayland-decoration-client wayland-graphics-integration-client; do
+            if [ -d "$QT_ROOT_DIR/plugins/$d" ] && [ ! -d "AppDir/usr/plugins/$d" ]; then
+              cp -r "$QT_ROOT_DIR/plugins/$d" AppDir/usr/plugins/
+            fi
+          done
+
+      - name: AppDir'i doğrula (uygulama gerçekten açılıyor mu?)
+        run: |
+          set -uo pipefail
+          test -d AppDir/usr/qml/QtQuick/Controls || { echo "::error::QML modülleri pakete girmedi"; find AppDir/usr -maxdepth 3 -type d; exit 1; }
+          ls AppDir/usr/plugins/platforms
+          # Runner'daki Qt'yi gizleyip yalnızca paketteki dosyalarla çalıştır
+          env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH -u LD_LIBRARY_PATH \
+            QT_QPA_PLATFORM=offscreen timeout 8 ./AppDir/AppRun > run.log 2>&1
+          CODE=$?
+          cat run.log
+          if grep -Eq "is not installed|failed to load component|Could not load the Qt platform plugin|error while loading shared libraries" run.log; then
+            echo "::error::Paketlenen uygulama açılamadı"; exit 1
+          fi
+          # 124 = timeout ile kapatıldı, yani uygulama açık kalıyordu (başarılı)
+          [ "$CODE" = "124" ] || { echo "::error::Uygulama beklenmedik şekilde kapandı (kod $CODE)"; exit 1; }
+
+      - name: AppImage oluştur
+        run: |
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
+          mv RadioApp*.AppImage "RadioApp-${GITHUB_REF_NAME}-linux-x86_64.AppImage"
 
       - name: deb ve Arch (pacman) paketleri
         run: |
-          sudo apt-get install -y ruby libarchive-tools
-          sudo gem install fpm --no-document
+          set -euo pipefail
           VER="${GITHUB_REF_NAME#v}"
           mkdir -p pkgroot/opt/radioapp pkgroot/usr/bin \
                    pkgroot/usr/share/applications \
                    pkgroot/usr/share/icons/hicolor/512x512/apps
           cp -a AppDir/. pkgroot/opt/radioapp/
-          ln -s /opt/radioapp/AppRun pkgroot/usr/bin/radioapp
-          sed 's|^Exec=.*|Exec=/opt/radioapp/AppRun|' radioapp.desktop > pkgroot/usr/share/applications/radioapp.desktop
+          ln -s /opt/radioapp/usr/bin/appRadioApp pkgroot/usr/bin/radioapp
+          sed 's|^Exec=.*|Exec=/opt/radioapp/usr/bin/appRadioApp|' radioapp.desktop > pkgroot/usr/share/applications/radioapp.desktop
           cp icons/appicon.png pkgroot/usr/share/icons/hicolor/512x512/apps/radioapp.png
-          for T in deb pacman; do
-            fpm -s dir -t $T -n radioapp -v "$VER" -a x86_64 \
-              --description "İnternet radyo dinleyici" \
-              --url "https://github.com/OsmanxCan/RadioApp" \
-              -C pkgroot -p "RadioApp-${{ github.ref_name }}-linux-x86_64.$([ $T = deb ] && echo deb || echo pkg.tar.zst)" .
-          done
+
+          fpm -s dir -t deb -n radioapp -v "$VER" -a amd64 \
+            --description "İnternet radyo dinleyici" --url "https://github.com/OsmanxCan/RadioApp" \
+            --depends libc6 --depends libgl1 --depends libegl1 --depends libfontconfig1 --depends libxkbcommon0 \
+            -C pkgroot -p "RadioApp-${GITHUB_REF_NAME}-linux-x86_64.deb" .
+
+          fpm -s dir -t pacman -n radioapp -v "$VER" -a x86_64 \
+            --description "Internet radio player" --url "https://github.com/OsmanxCan/RadioApp" \
+            --depends glibc --depends libglvnd --depends fontconfig --depends libxkbcommon \
+            --pacman-compression zstd \
+            -C pkgroot -p "RadioApp-${GITHUB_REF_NAME}-linux-x86_64.pkg.tar.zst" .
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux
+          if-no-files-found: error
           path: |
             RadioApp-*.AppImage
             RadioApp-*.deb
@@ -92,10 +140,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Qt kur
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
+          setup-python: false
           arch: win64_mingw
           tools: tools_mingw1310
           modules: qtmultimedia
