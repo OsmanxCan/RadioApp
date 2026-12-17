@@ -29,7 +29,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          modules: qtmultimedia
+          modules: qtmultimedia qtwayland
           cache: true
 
       - name: Derle
