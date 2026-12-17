@@ -15,8 +15,11 @@ void IcyMetadataReader::start(const QUrl &url)
     m_byteCount = 0;
     m_metaint = 0;
     m_isReadingMetadata = false;
+    m_metadataLength = 0;
 
     QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
     // ICY metadata desteği istediğimizi belirtiyoruz
     request.setRawHeader("Icy-MetaData", "1");
     // User-Agent bazen zorunlu olabiliyor
@@ -58,7 +61,11 @@ void IcyMetadataReader::onReadyRead()
     if (!m_headersParsed) {
         onHeadersReceived();
         if (!m_headersParsed) {
-            // Hala yoksa bekle (bazı sunucular geç gönderir)
+            // Başlıklar geldi ama icy-metaint yok: bu yayında metadata yok, ikinci bağlantıyı kapat
+            if (m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid()) {
+                m_reply->abort();
+                return;
+            }
             m_reply->readAll(); 
             return;
         }

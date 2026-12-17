@@ -2,18 +2,17 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QCoreApplication>
+#include <QIcon>
 #include "radiomanager.h"
 
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("RadioApp"));
+    QCoreApplication::setApplicationName(QStringLiteral("RadioApp"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/RadioApp/icons/appicon.png")));
     QQmlApplicationEngine engine;
 
-    // RadioManager oluştur
-    RadioManager radioManager;
-
-    // QML'e bağla
-    engine.rootContext()->setContextProperty("radioManager", &radioManager);
 
     QObject::connect(
         &engine,

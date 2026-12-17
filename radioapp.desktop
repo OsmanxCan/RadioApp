@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RadioApp
+Comment=İnternet radyo dinleyici
+Exec=appRadioApp
+Icon=radioapp
+Categories=AudioVideo;Audio;Player;
+Terminal=false

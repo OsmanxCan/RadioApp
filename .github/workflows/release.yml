@@ -1,0 +1,132 @@
+name: Release
+
+# "v1.0.0" gibi bir tag push'landığında derler ve GitHub Release oluşturur.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  QT_VERSION: "6.10.1"
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sistem paketleri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
+            libpulse-dev libfuse2 ninja-build
+
+      - name: Qt kur
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtmultimedia
+          cache: true
+
+      - name: Derle
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: AppImage oluştur
+        run: |
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy*.AppImage
+          cp icons/appicon.png radioapp.png
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          export EXTRA_QT_MODULES="multimedia"
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir \
+            --executable build/appRadioApp \
+            --desktop-file radioapp.desktop \
+            --icon-file radioapp.png \
+            --plugin qt --output appimage
+          mv RadioApp*.AppImage RadioApp-${{ github.ref_name }}-linux-x86_64.AppImage
+
+      - name: deb ve Arch (pacman) paketleri
+        run: |
+          sudo apt-get install -y ruby libarchive-tools
+          sudo gem install fpm --no-document
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p pkgroot/opt/radioapp pkgroot/usr/bin \
+                   pkgroot/usr/share/applications \
+                   pkgroot/usr/share/icons/hicolor/512x512/apps
+          cp -a AppDir/. pkgroot/opt/radioapp/
+          ln -s /opt/radioapp/AppRun pkgroot/usr/bin/radioapp
+          sed 's|^Exec=.*|Exec=/opt/radioapp/AppRun|' radioapp.desktop > pkgroot/usr/share/applications/radioapp.desktop
+          cp icons/appicon.png pkgroot/usr/share/icons/hicolor/512x512/apps/radioapp.png
+          for T in deb pacman; do
+            fpm -s dir -t $T -n radioapp -v "$VER" -a x86_64 \
+              --description "İnternet radyo dinleyici" \
+              --url "https://github.com/OsmanxCan/RadioApp" \
+              -C pkgroot -p "RadioApp-${{ github.ref_name }}-linux-x86_64.$([ $T = deb ] && echo deb || echo pkg.tar.zst)" .
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            RadioApp-*.AppImage
+            RadioApp-*.deb
+            RadioApp-*.pkg.tar.zst
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Qt kur
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_mingw
+          tools: tools_mingw1310
+          modules: qtmultimedia
+          cache: true
+
+      - name: Derle
+        shell: bash
+        run: |
+          echo "$IQTA_TOOLS/mingw1310_64/bin" >> $GITHUB_PATH
+          export PATH="$IQTA_TOOLS/mingw1310_64/bin:$PATH"
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: Paketle
+        shell: bash
+        run: |
+          export PATH="$IQTA_TOOLS/mingw1310_64/bin:$PATH"
+          mkdir dist
+          cp build/appRadioApp.exe dist/RadioApp.exe
+          windeployqt --qmldir . --release dist/RadioApp.exe
+          7z a RadioApp-${{ github.ref_name }}-windows-x64.zip ./dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: RadioApp-*.zip
+
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: GitHub Release yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

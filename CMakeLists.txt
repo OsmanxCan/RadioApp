@@ -11,9 +11,13 @@ qt_standard_project_setup(REQUIRES 6.10)
 
 qt_add_executable(appRadioApp
     main.cpp
+    $<$<BOOL:${WIN32}>:appicon.rc>
     radiomanager.cpp
     icymetadatareader.cpp
+    updatechecker.cpp
 )
+
+target_compile_definitions(appRadioApp PRIVATE APP_VERSION="${PROJECT_VERSION}")
 
 qt_add_qml_module(appRadioApp
     URI RadioApp
@@ -21,8 +25,10 @@ qt_add_qml_module(appRadioApp
         Main.qml
         DiscoverPage.qml
         LibraryPage.qml
+        StationLogo.qml
     SOURCES
         radiomanager.h
+        updatechecker.h
     RESOURCES
         background.png
         icons/play.svg
@@ -30,6 +36,7 @@ qt_add_qml_module(appRadioApp
         icons/volume.svg
         icons/search.svg
         icons/library.svg
+        icons/appicon.png
 )
 
 set_target_properties(appRadioApp PROPERTIES

@@ -22,6 +22,38 @@ Window {
     readonly property color glassBorder: Qt.rgba(1, 1, 1, 0.1)
 
     RadioManager { id: radio }
+    UpdateChecker { id: updater }
+
+    // Güncelleme bildirimi
+    Rectangle {
+        z: 99; visible: updater.updateAvailable
+        width: updRow.implicitWidth + 40; height: 48; radius: 10; color: accentColor
+        anchors.right: parent.right; anchors.rightMargin: 20; y: 20
+        Row {
+            id: updRow; anchors.centerIn: parent; spacing: 14
+            Text {
+                anchors.verticalCenter: parent.verticalCenter; color: "#000"; font.pixelSize: 14; font.weight: Font.Bold
+                text: "Yeni sürüm var: " + updater.latestVersion + " (şu an " + updater.currentVersion + ")"
+            }
+            Button { text: "İndir"; onClicked: updater.openReleasePage() }
+            Button { text: "Sonra"; onClicked: updater.dismiss() }
+        }
+    }
+
+    // Hata bildirimi
+    Rectangle {
+        id: toast
+        z: 100; width: toastText.implicitWidth + 40; height: 44; radius: 8; color: "#B00020"
+        anchors.horizontalCenter: parent.horizontalCenter; y: 20
+        opacity: 0; visible: opacity > 0
+        Text { id: toastText; anchors.centerIn: parent; color: "#FFF"; font.pixelSize: 14 }
+        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Timer { id: toastTimer; interval: 5000; onTriggered: toast.opacity = 0 }
+    }
+    Connections {
+        target: radio
+        function onErrorOccurred(message) { toastText.text = message; toast.opacity = 1; toastTimer.restart() }
+    }
 
     // --- Background Layer ---
     Item {
@@ -32,7 +64,7 @@ Window {
         Image {
             id: bgImage
             anchors.fill: parent
-            source: radio.albumArtUrl || radio.currentFavicon || "qrc:/background.png"
+            source: radio.albumArtUrl || radio.currentFavicon || "background.png"
             fillMode: Image.PreserveAspectCrop
             opacity: 0.3
             Behavior on source { PropertyAnimation { duration: 1200 } }
@@ -115,7 +147,7 @@ Window {
                         }
                         MouseArea {
                             anchors.fill: parent; hoverEnabled: true
-                            onClicked: radio.play(modelData.url, modelData.name, modelData.favicon)
+                            onClicked: radio.playStation(modelData)
                         }
                     }
                 }
@@ -151,9 +183,10 @@ Window {
             id: infoSection
             height: parent.height; width: 300
             anchors.left: parent.left; anchors.leftMargin: 20; spacing: 15
-            Rectangle {
-                width: 64; height: 64; radius: 6; color: "#222"; clip: true; Layout.alignment: Qt.AlignVCenter
-                Image { anchors.fill: parent; source: radio.albumArtUrl || radio.currentFavicon || ""; fillMode: Image.PreserveAspectCrop }
+            StationLogo {
+                Layout.preferredWidth: 64; Layout.preferredHeight: 64; radius: 6; Layout.alignment: Qt.AlignVCenter
+                source: radio.albumArtUrl || radio.currentFavicon || ""
+                name: radio.currentStationName
             }
             Column {
                 Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter
