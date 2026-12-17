@@ -83,19 +83,26 @@ jobs:
 
       - name: AppDir'i doğrula (uygulama gerçekten açılıyor mu?)
         run: |
-          set -uo pipefail
+          set +e   # hata olsa bile logu yazdırabilmek için
+          sudo apt-get install -y xvfb libgl1-mesa-dri xauth >/dev/null
           test -d AppDir/usr/qml/QtQuick/Controls || { echo "::error::QML modülleri pakete girmedi"; find AppDir/usr -maxdepth 3 -type d; exit 1; }
-          ls AppDir/usr/plugins/platforms
-          # Runner'daki Qt'yi gizleyip yalnızca paketteki dosyalarla çalıştır
+          echo "Platform eklentileri:"; ls AppDir/usr/plugins/platforms
+          # Sanal ekranda (Xvfb) gerçek xcb eklentisiyle, runner'daki Qt gizlenerek çalıştır
           env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH -u LD_LIBRARY_PATH \
-            QT_QPA_PLATFORM=offscreen timeout 8 ./AppDir/AppRun > run.log 2>&1
+            QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 QSG_RHI_BACKEND=opengl \
+            xvfb-run -a -s "-screen 0 1280x720x24" timeout 10 ./AppDir/AppRun > run.log 2>&1
           CODE=$?
+          echo "----- uygulama çıktısı (çıkış kodu: $CODE) -----"
           cat run.log
-          if grep -Eq "is not installed|failed to load component|Could not load the Qt platform plugin|error while loading shared libraries" run.log; then
-            echo "::error::Paketlenen uygulama açılamadı"; exit 1
+          echo "------------------------------------------------"
+          if grep -Eq "is not installed|failed to load component|Could not load the Qt platform plugin|no Qt platform plugin could be initialized|error while loading shared libraries" run.log; then
+            echo "::error::Paketlenen uygulama açılamadı (yukarıdaki çıktıya bakın)"; exit 1
           fi
           # 124 = timeout ile kapatıldı, yani uygulama açık kalıyordu (başarılı)
-          [ "$CODE" = "124" ] || { echo "::error::Uygulama beklenmedik şekilde kapandı (kod $CODE)"; exit 1; }
+          if [ "$CODE" != "124" ]; then
+            echo "::error::Uygulama beklenmedik şekilde kapandı (kod $CODE)"; exit 1
+          fi
+          echo "Uygulama paketten başarıyla açıldı."
 
       - name: AppImage oluştur
         run: |
@@ -111,8 +118,8 @@ jobs:
                    pkgroot/usr/share/applications \
                    pkgroot/usr/share/icons/hicolor/512x512/apps
           cp -a AppDir/. pkgroot/opt/radioapp/
-          ln -s /opt/radioapp/usr/bin/appRadioApp pkgroot/usr/bin/radioapp
-          sed 's|^Exec=.*|Exec=/opt/radioapp/usr/bin/appRadioApp|' radioapp.desktop > pkgroot/usr/share/applications/radioapp.desktop
+          ln -s /opt/radioapp/AppRun pkgroot/usr/bin/radioapp
+          sed 's|^Exec=.*|Exec=/opt/radioapp/AppRun|' radioapp.desktop > pkgroot/usr/share/applications/radioapp.desktop
           cp icons/appicon.png pkgroot/usr/share/icons/hicolor/512x512/apps/radioapp.png
 
           fpm -s dir -t deb -n radioapp -v "$VER" -a amd64 \
